@@ -11,8 +11,10 @@ permissions:
 
 jobs:
   archive:
-    name: Unsigned archive and IPA (${{ matrix.version_source }}, Xcode 26.6)
-    runs-on: macos-26
+    name: Unsigned archive and IPA (${{ matrix.version_source }}, Xcode 27.3)
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -20,9 +22,6 @@ jobs:
         version_source: [project, next-tag]
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '26.6'
       - name: Read project version
         env:
           VERSION_SOURCE: ${{ matrix.version_source }}

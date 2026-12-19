@@ -11,22 +11,13 @@ permissions:
 
 jobs:
   build:
-    name: Build SwiftRadio (Xcode ${{ matrix.xcode }})
+    name: Build SwiftRadio (Xcode 27.3)
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-26
-            xcode: '26.6'
-          - runner: xcode-27
-            xcode: '27.0'
-    runs-on: ${{ matrix.runner }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: ${{ matrix.xcode }}
       - name: Verify toolchain
         run: |
           xcodebuild -version
@@ -35,6 +26,71 @@ jobs:
         run: |
           xcodebuild build-for-testing \
             -project SwiftRadio.xcodeproj -scheme SwiftRadio \
+            -derivedDataPath "$RUNNER_TEMP/App" \
             -destination 'generic/platform=iOS Simulator' \
             -onlyUsePackageVersionsFromResolvedFile -jobs 2 \
             CODE_SIGNING_ALLOWED=NO
+      - name: Package test products for older simulators
+        if: github.event_name == 'pull_request'
+        working-directory: Packages/SwiftRadioCore
+        run: |
+          xcodebuild build-for-testing -scheme SwiftRadioCore \
+            -derivedDataPath "$RUNNER_TEMP/Core" \
+            -destination 'generic/platform=iOS Simulator' \
+            -onlyUsePackageVersionsFromResolvedFile -jobs 2 CODE_SIGNING_ALLOWED=NO
+          # Keep relative paths, executable bits and framework symlinks intact.
+          tar -czf "$RUNNER_TEMP/simulator-tests.tar.gz" -C "$RUNNER_TEMP" App/Build/Products Core/Build/Products
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: simulator-tests
+          path: ${{ runner.temp }}/simulator-tests.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  compatibility:
+    name: Compact player (iOS ${{ matrix.ios }})
+    if: github.event_name == 'pull_request'
+    needs: build
+    # Older runtimes require a different host. No source is compiled here.
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ios: '18.5'
+            model: iPhone-16
+          - ios: '17.5'
+            model: iPhone-15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: simulator-tests
+      - name: Restore Xcode 27.3 builds
+        run: tar -xzf simulator-tests.tar.gz
+      - name: Boot simulator
+        env:
+          IOS: ${{ matrix.ios }}
+          MODEL: ${{ matrix.model }}
+        run: |
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS//./-}"
+          if ! xcrun simctl list runtimes available | grep -Fq "$runtime"; then
+            # The older Xcode supplies the iOS 17 runtime catalog only.
+            DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer \
+              xcodebuild -downloadPlatform iOS -buildVersion "$IOS"
+          fi
+          id=$(xcrun simctl create "Swift Radio $IOS" "com.apple.CoreSimulator.SimDeviceType.$MODEL" "$runtime")
+          xcrun simctl bootstatus "$id" -b
+          echo "IOS_SIMULATOR_ID=$id" >> "$GITHUB_ENV"
+      - name: Check real playback, launch and player navigation
+        run: |
+          destination="platform=iOS Simulator,id=$IOS_SIMULATOR_ID"
+          xcodebuild test-without-building -xctestrun Core/Build/Products/*.xctestrun \
+            -destination "$destination" -only-testing:SwiftRadioCoreTests/RealEngineSeekTests \
+            -parallel-testing-enabled NO
+          xcodebuild test-without-building -xctestrun App/Build/Products/*.xctestrun \
+            -destination "$destination" \
+            -only-testing:SwiftRadioUITests/SwiftRadioUITests/testStationsListRenders \
+            -only-testing:SwiftRadioUITests/SwiftRadioUITests/testPlayerControlsFitAndOptionsNavigate \
+            -parallel-testing-enabled NO

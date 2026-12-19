@@ -34,7 +34,7 @@ Swift Radio uses [FRadioPlayer 0.5.1](https://github.com/fethica/FRadioPlayer/re
 ## Requirements
 
 - **iOS 17 or later**: the deployment target of the app target, the CarPlay target, and the `SwiftRadioCore` package.
-- **Xcode 26.6 or later**: CI builds the app and CarPlay targets with Xcode 26.6 and 27.0. The test suites are run with Xcode 27.
+- **Xcode 27.3 or later** for the full iPhone Duo layout. CI builds the app, CarPlay and release archives with Xcode 27.3.
 - **Swift 6 language mode** for the app targets and `SwiftRadioCore`, with complete concurrency checking.
 
 Dependencies resolve through Swift Package Manager, so there's nothing to install before the first build.
@@ -89,6 +89,8 @@ See the [SwiftRadioCore guide](Packages/SwiftRadioCore/README.md) for service bo
 ## Testing
 
 Run the core tests from `Packages/SwiftRadioCore` using the [package guide](Packages/SwiftRadioCore/README.md). They cover playback, catalog refresh, remote commands, Now Playing and interruptions without live streams.
+
+Pull requests also run a subset of the Xcode 27.3 test build on iOS 17.5 and 18.5 simulators. These checks cover launch, real-engine seeking and compact player navigation.
 
 The [visual parity protocol](Documentation/SwiftUIParity.md) covers screenshots, accessibility and UI regression commands. [CI](https://github.com/analogcode/Swift-Radio-Pro/actions) also builds both app targets and validates an unsigned archive. Physical-device audio routes, lock-screen controls and CarPlay remain separate acceptance checks.
 
