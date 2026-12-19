@@ -34,10 +34,25 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: Packages/SwiftRadioCore
         run: |
+          # Filtering at runtime still loads the full bundle. The older hosts lack
+          # Swift Testing symbols used by the rest of the suite. Stage just XCTest.
+          package="$RUNNER_TEMP/SwiftRadioCore"
+          tests=Tests/SwiftRadioCoreTests
+          mkdir -p "$package/$tests/Fakes"
+          cp -R Package.swift Package.resolved Sources "$package/"
+          cp -R "$tests/Fixtures" "$tests/RealEngineSeekTests.swift" "$package/$tests/"
+          cp "$tests/Fakes/FakeRemoteCommandHandler.swift" "$package/$tests/Fakes/"
+          cd "$package"
           xcodebuild build-for-testing -scheme SwiftRadioCore \
             -derivedDataPath "$RUNNER_TEMP/Core" \
             -destination 'generic/platform=iOS Simulator' \
             -onlyUsePackageVersionsFromResolvedFile -jobs 2 CODE_SIGNING_ALLOWED=NO
+          bundle="$RUNNER_TEMP/Core/Build/Products/Debug-iphonesimulator/SwiftRadioCoreTests.xctest"
+          otool -L "$bundle/SwiftRadioCoreTests" > "$RUNNER_TEMP/linked.txt"
+          if grep -q '/Testing.framework/' "$RUNNER_TEMP/linked.txt"; then
+            echo "::error::Compatibility tests must use XCTest only"
+            exit 1
+          fi
           # Keep relative paths, executable bits and framework symlinks intact.
           tar -czf "$RUNNER_TEMP/simulator-tests.tar.gz" -C "$RUNNER_TEMP" App/Build/Products Core/Build/Products
       - uses: actions/upload-artifact@v4
@@ -85,12 +100,15 @@ jobs:
           echo "IOS_SIMULATOR_ID=$id" >> "$GITHUB_ENV"
       - name: Check real playback, launch and player navigation
         run: |
+          set -o pipefail
           destination="platform=iOS Simulator,id=$IOS_SIMULATOR_ID"
           xcodebuild test-without-building -xctestrun Core/Build/Products/*.xctestrun \
             -destination "$destination" -only-testing:SwiftRadioCoreTests/RealEngineSeekTests \
-            -parallel-testing-enabled NO
+            -parallel-testing-enabled NO 2>&1 | tee seek.log
+          grep -Fq "Executed 3 tests, with 0 failures" seek.log
           xcodebuild test-without-building -xctestrun App/Build/Products/*.xctestrun \
             -destination "$destination" \
             -only-testing:SwiftRadioUITests/SwiftRadioUITests/testStationsListRenders \
             -only-testing:SwiftRadioUITests/SwiftRadioUITests/testPlayerControlsFitAndOptionsNavigate \
-            -parallel-testing-enabled NO
+            -parallel-testing-enabled NO 2>&1 | tee player.log
+          grep -Fq "Executed 2 tests, with 0 failures" player.log
