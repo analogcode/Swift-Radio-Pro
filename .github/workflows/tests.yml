@@ -15,21 +15,23 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       # Keep the simulator shut down during compilation on the hosted Mac.
       - name: Build both suites before booting the simulator
         run: |
           mkdir -p artifacts
+          # These products only run on this Mac. Avoid building a second architecture.
+          arch=$(uname -m)
           (cd Packages/SwiftRadioCore && xcodebuild build-for-testing -scheme SwiftRadioCore \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/SwiftRadioCore" \
-            -onlyUsePackageVersionsFromResolvedFile -jobs 2 CODE_SIGNING_ALLOWED=NO)
+            -onlyUsePackageVersionsFromResolvedFile -jobs 2 ARCHS="$arch" CODE_SIGNING_ALLOWED=NO)
           xcodebuild build-for-testing -project SwiftRadio.xcodeproj -scheme SwiftRadio \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/SwiftRadioUI" \
-            -onlyUsePackageVersionsFromResolvedFile -jobs 2 CODE_SIGNING_ALLOWED=NO
+            -onlyUsePackageVersionsFromResolvedFile -jobs 2 ARCHS="$arch" CODE_SIGNING_ALLOWED=NO
       - name: Boot available iOS 27 simulator
         run: |
           device_id=$(python3 .github/scripts/select-simulator.py)

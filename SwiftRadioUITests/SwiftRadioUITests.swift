@@ -196,6 +196,7 @@ import XCTest
 
     /// Real UI + deterministic engine: transitions are independent of stream availability.
     func testStopResumeMarqueeAndReopen() throws {
+        executionTimeAllowance = 180
         continueAfterFailure = false
         let app = fixtureApp()
         try XCTSkipIf(usesTwoPanes(app), "Compact popup contract")
@@ -251,7 +252,13 @@ import XCTest
         if !wide { openPopup(app) }
         let slider = app.sliders["playbackSeek"]
         XCTAssertTrue(slider.waitForExistence(timeout: 10))
-        slider.adjust(toNormalizedSliderPosition: 0.5)
+        // The paused fixture starts at zero with a 10-point thumb. XCUI's
+        // normalized adjustment can release before a busy simulator tracks the drag.
+        XCTAssertTrue(slider.isHittable)
+        let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 5, dy: 0))
+        let middle = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.5, thenDragTo: middle, withVelocity: .slow, thenHoldForDuration: 0.5)
         assertLabel("Pause", on: app.buttons["playerTransport"])
         let elapsed = app.staticTexts["playbackElapsed"].label.split(separator: ":").compactMap { Int($0) }
         XCTAssertEqual(elapsed.count, 2)
@@ -282,6 +289,7 @@ import XCTest
     }
 
     func testLibraryLinkFeedbackAndReturn() throws {
+        executionTimeAllowance = 180
         continueAfterFailure = false
         let app = fixtureApp()
         app.buttons["About Swift Radio"].firstMatch.tap()
@@ -434,8 +442,16 @@ import XCTest
     /// and popup transitions.
     private func assertGone(_ element: XCUIElement, _ message: String,
                             file: StaticString = #filePath, line: UInt = #line) {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, message, file: file, line: line)
+        // A single accessibility query can outlast the wait on a busy simulator.
+        // Check the element itself even if the query took longer than the deadline.
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        while element.exists {
+            guard ProcessInfo.processInfo.systemUptime < deadline else {
+                XCTFail(message, file: file, line: line)
+                return
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        }
     }
 
     private func assertStaysAbsent(_ element: XCUIElement, for duration: TimeInterval,
