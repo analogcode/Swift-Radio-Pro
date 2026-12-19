@@ -438,6 +438,18 @@ import XCTest
         XCTFail(message, file: file, line: line)
     }
 
+    private func assertHittable(_ element: XCUIElement, _ name: String,
+                                file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
+        while !element.isHittable {
+            guard ProcessInfo.processInfo.systemUptime < deadline else {
+                XCTFail("\(name) must be tappable", file: file, line: line)
+                return
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        }
+    }
+
     /// Waits for removal instead of checking right after a state change, which races the toolbar
     /// and popup transitions.
     private func assertGone(_ element: XCUIElement, _ message: String,
@@ -514,6 +526,7 @@ import XCTest
     /// Layout/navigation do not need a remote stream to become ready. Keep this regression
     /// separate from the live-playback integration test so a station outage cannot mask it.
     func testPlayerControlsFitAndOptionsNavigate() throws {
+        executionTimeAllowance = 180
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
@@ -544,11 +557,9 @@ import XCTest
         XCTAssertTrue(info.waitForExistence(timeout: 10))
         // The sheet's height is measured from its content; the capture shows whether it clips or gaps.
         let share = app.buttons["Share Now Playing"].firstMatch
-        let sheetSettled = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "isHittable == true"), object: info)
-        let shareVisible = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "isHittable == true"), object: share)
-        XCTAssertEqual(XCTWaiter.wait(for: [sheetSettled, shareVisible], timeout: 10), .completed)
+        // Concurrent hit tests can block each other on the iOS 18 simulator.
+        assertHittable(info, "About Station")
+        assertHittable(share, "Share Now Playing")
         XCTAssertTrue(bounds.contains(share.frame), "The last option \(share.frame) must fit within \(bounds)")
         capture("options-sheet", app: app)
         info.tap()
@@ -556,9 +567,7 @@ import XCTest
                       "The station push must run after options and popup have dismissed")
         let website = app.buttons["stationWebsite"].firstMatch
         XCTAssertTrue(website.waitForExistence(timeout: 10))
-        let websiteIsReady = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "isHittable == true"), object: website)
-        XCTAssertEqual(XCTWaiter.wait(for: [websiteIsReady], timeout: 10), .completed)
+        assertHittable(website, "Station Website")
         capture("station-info-from-options", app: app)
 
         if wide {
