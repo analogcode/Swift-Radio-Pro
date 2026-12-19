@@ -11,6 +11,110 @@ import XCTest
 /// Exercises the real SwiftUI shell and the streaming adapter on the iOS 27 simulator.
 @MainActor final class SwiftRadioUITests: XCTestCase {
 
+    // Read the rendered list after the catalog loads.
+    // The usable space can be smaller than the window because of safe-area insets.
+    private func usesTwoPanes(_ app: XCUIApplication) -> Bool {
+        app.collectionViews["wideStationList"].firstMatch.exists
+    }
+
+    #if DUO_FOLD_TEST
+    // Run on an open Duo with OTHER_SWIFT_FLAGS="$(inherited) -DDUO_FOLD_TEST".
+    // Close in Device Hub at fold-now, then open again at unfold-now.
+    func testDuoFoldDuringPlayback() throws {
+        continueAfterFailure = false
+        let app = fixtureApp()
+        try XCTSkipUnless(usesTwoPanes(app), "Start on the unfolded Duo")
+        let options = app.buttons["playerOptions"].firstMatch
+        let route = app.buttons["AirPlay"].firstMatch
+        XCTAssertFalse(options.exists)
+        XCTAssertFalse(route.exists)
+        func checkLowerActions() {
+            let bounds = app.windows.firstMatch.frame
+            XCTAssertTrue(options.isHittable)
+            XCTAssertTrue(bounds.contains(options.frame))
+            XCTAssertTrue(route.exists)
+            XCTAssertTrue(route.isHittable)
+            XCTAssertTrue(bounds.contains(route.frame))
+            XCTAssertEqual(route.frame.midX, options.frame.midX, accuracy: 2)
+            XCTAssertLessThan(route.frame.maxY, options.frame.minY)
+            XCTAssertGreaterThan(options.frame.midY, bounds.maxY - bounds.height * 0.25)
+            // Run this scenario in Device Hub’s default orientation (camera on the right).
+            XCTAssertGreaterThan(options.frame.midX, bounds.maxX - 80)
+        }
+        app.collectionViews.firstMatch.staticTexts["Absolute Country Hits"].firstMatch.tap()
+        let transport = app.buttons["playerTransport"].firstMatch
+        assertLabel("Stop", on: transport)
+        checkLowerActions()
+        capture("fold-now", app: app)
+        let bar = app.otherElements["popupBar"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 110))
+        assertLabel("Stop", on: app.buttons["playbackToggle"].firstMatch)
+        capture("fold-mini", app: app)
+        openPopup(app)
+        assertLabel("Stop", on: transport)
+        XCTAssertTrue(transport.isHittable)
+        checkLowerActions()
+        let player = app.descendants(matching: .any)["nowPlayingContent"].firstMatch
+        let station = player.staticTexts["Absolute Country Hits"].firstMatch
+        XCTAssertTrue(station.waitForExistence(timeout: 5))
+        capture("fold-expanded", app: app)
+        transport.tap()
+        assertLabel("Play", on: transport)
+        transport.tap()
+        assertLabel("Stop", on: transport)
+        capture("unfold-now", app: app)
+        XCTAssertTrue(app.collectionViews["wideStationList"].firstMatch.waitForExistence(timeout: 110))
+        assertLabel("Stop", on: transport)
+        XCTAssertTrue(transport.isHittable)
+        XCTAssertFalse(bar.exists)
+        XCTAssertTrue(station.waitForExistence(timeout: 5))
+        checkLowerActions()
+        capture("fold-back", app: app)
+    }
+    #endif
+
+    func testWidePlaybackBesideList() throws {
+        continueAfterFailure = false
+        let app = fixtureApp()
+        // Full-size windows with ample clearance must actually show the second pane.
+        // Borderline windows use the rendered layout to account for safe areas.
+        let window = app.windows.firstMatch.frame
+        if window.width >= 740 && window.height >= 660 {
+            XCTAssertTrue(usesTwoPanes(app), "A full-size wide window must show the player pane")
+        }
+        try XCTSkipUnless(usesTwoPanes(app), "Requires a wide window")
+        XCTAssertTrue(app.staticTexts["Choose a station"].waitForExistence(timeout: 10))
+        capture("wide-ready", app: app)
+        let station = app.collectionViews.firstMatch.staticTexts["Absolute Country Hits"].firstMatch
+        station.tap()
+        let transport = app.buttons["playerTransport"].firstMatch
+        assertLabel("Stop", on: transport)
+        XCTAssertTrue(station.isHittable)
+        XCTAssertTrue(transport.isHittable)
+        XCTAssertFalse(app.collectionViews.firstMatch.frame.intersects(transport.frame))
+        station.tap()
+        XCTAssertTrue(transport.isHittable)
+        XCTAssertFalse(app.buttons["playbackToggle"].exists)
+        XCTAssertFalse(app.buttons["showNowPlaying"].exists)
+        capture("wide-playing", app: app)
+        transport.tap()
+        assertLabel("Play", on: transport)
+        station.tap()
+        assertLabel("Stop", on: transport)
+        app.buttons["Previous station"].tap()
+        assertLabel("Pause", on: transport)
+        let slider = app.sliders["playbackSeek"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 10))
+        slider.adjust(toNormalizedSliderPosition: 0.5)
+        transport.tap()
+        assertLabel("Play", on: transport)
+        capture("wide-paused", app: app)
+        app.staticTexts["AZ Rock Radio"].firstMatch.tap()
+        assertLabel("Stop", on: transport)
+        XCTAssertFalse(slider.exists)
+        XCTAssertTrue(app.buttons["playerOptions"].isHittable)
+    }
+
     /// Cheap smoke test for CI: the bundled catalog renders under a large title and nothing plays yet.
     func testStationsListRenders() throws {
         continueAfterFailure = false
@@ -40,6 +144,7 @@ import XCTest
 
         let station = app.staticTexts["Absolute Country Hits"].firstMatch
         XCTAssertTrue(station.waitForExistence(timeout: 30))
+        try XCTSkipIf(usesTwoPanes(app), "Compact popup contract")
         XCTAssertEqual(app.collectionViews.firstMatch.cells.count, 6)
         XCTAssertTrue(app.navigationBars["Swift Radio"].exists)
         XCTAssertFalse(app.buttons["playbackToggle"].exists)
@@ -93,6 +198,7 @@ import XCTest
     func testStopResumeMarqueeAndReopen() throws {
         continueAfterFailure = false
         let app = fixtureApp()
+        try XCTSkipIf(usesTwoPanes(app), "Compact popup contract")
         app.staticTexts["Absolute Country Hits"].firstMatch.tap()
         let toggle = app.buttons["playbackToggle"].firstMatch
         assertLabel("Stop", on: toggle)
@@ -132,8 +238,9 @@ import XCTest
         let app = fixtureApp()
         let station = app.staticTexts["MP3 file sample"].firstMatch
         if !station.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        let wide = usesTwoPanes(app)
         station.tap()
-        let toggle = app.buttons["playbackToggle"].firstMatch
+        let toggle = app.buttons[wide ? "playerTransport" : "playbackToggle"].firstMatch
         // A cold CI simulator can spend over 25 seconds compiling its first graphics pipeline
         // on the main thread. Allow that one-time setup before exercising transport transitions.
         assertLabel("Pause", on: toggle, timeout: 60)
@@ -141,7 +248,7 @@ import XCTest
         assertLabel("Play", on: toggle)
         assertGone(app.buttons["showNowPlaying"].firstMatch, "The equalizer leaves the toolbar when paused")
         capture("file-paused-indicators", app: app)
-        openPopup(app)
+        if !wide { openPopup(app) }
         let slider = app.sliders["playbackSeek"]
         XCTAssertTrue(slider.waitForExistence(timeout: 10))
         slider.adjust(toNormalizedSliderPosition: 0.5)
@@ -161,9 +268,8 @@ import XCTest
             share.tap()
             let activity = app.otherElements["ActivityListView"].firstMatch
             XCTAssertTrue(activity.waitForExistence(timeout: 10))
-            let close = try shareSheetCloseButton(app)
             capture("share-presented-\(iteration)", app: app)
-            close.tap()
+            try shareSheetCloseButton(app).tap()
             assertGone(activity, "Cancelling Share dismisses the activity sheet")
             // The share sheet's dismissal animation keeps the player covered for a moment after the
             // button already exists; wait for it to become hittable rather than asserting at once.
@@ -179,10 +285,12 @@ import XCTest
         continueAfterFailure = false
         let app = fixtureApp()
         app.buttons["About Swift Radio"].firstMatch.tap()
-        let libraries = app.buttons["Open Source Libraries"].firstMatch
+        let list = app.collectionViews["aboutList"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        let libraries = list.buttons["Open Source Libraries"].firstMatch
         for _ in 0..<3 {
             if libraries.isHittable { break }
-            app.collectionViews.firstMatch.swipeUp()
+            list.swipeUp()
         }
         XCTAssertTrue(libraries.isHittable)
         libraries.tap()
@@ -193,7 +301,7 @@ import XCTest
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         capture("library-disclosures", app: app)
         library.tap()
-        let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close"])).firstMatch
+        let done = app.buttons.matching(NSPredicate(format: "label IN %@ OR identifier == %@", ["Done", "Close"], "CancelBarItemButton")).firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 15))
         capture("library-safari", app: app)
         done.tap()
@@ -212,6 +320,7 @@ import XCTest
     func testReselectionPreviousAndNext() throws {
         continueAfterFailure = false
         let app = fixtureApp()
+        try XCTSkipIf(usesTwoPanes(app), "Compact popup contract")
         let station = app.staticTexts["Absolute Country Hits"].firstMatch
         // A held row dragged into scrolling must cancel, not start a station.
         station.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.3,
@@ -247,29 +356,49 @@ import XCTest
         continueAfterFailure = false
         let app = fixtureApp()
         let station = app.staticTexts["Absolute Country Hits"].firstMatch
+        let wide = usesTwoPanes(app)
         station.tap()
-        let toggle = app.buttons["playbackToggle"].firstMatch
+        let toggle = app.buttons[wide ? "playerTransport" : "playbackToggle"].firstMatch
         assertLabel("Stop", on: toggle)
-        station.tap()
+        if !wide { station.tap() }
         let transport = app.buttons["playerTransport"]
         XCTAssertTrue(transport.waitForExistence(timeout: 10))
         XCTAssertTrue(transport.isHittable)
-        XCTAssertEqual(XCTWaiter.wait(for: collapsedPlayerExpectations(app), timeout: 1), .timedOut,
-                       "An open player must fail the collapsed-state check")
-        app.buttons["playerOptions"].tap()
+        // The transport enters the viewport before the last row of the expanding player.
+        // Wait for the entire Options target before asking XCTest to hit-test that row.
+        let options = app.buttons["playerOptions"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        let bounds = app.windows.firstMatch.frame
+        let inside = XCTNSPredicateExpectation(predicate: NSPredicate { object, _ in
+            guard let element = object as? XCUIElement else { return false }
+            let frame = element.frame
+            return !frame.isEmpty && bounds.contains(frame)
+        }, object: options)
+        XCTAssertEqual(XCTWaiter.wait(for: [inside], timeout: 10), .completed)
+        XCTAssertTrue(options.isHittable)
+        if !wide {
+            XCTAssertEqual(XCTWaiter.wait(for: collapsedPlayerExpectations(app), timeout: 1), .timedOut,
+                           "An open player must fail the collapsed-state check")
+        }
+        options.tap()
         let website = app.buttons["Station Website"].firstMatch
         XCTAssertTrue(website.waitForExistence(timeout: 10))
         website.tap()
-        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close"])).firstMatch
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@ OR identifier == %@", ["Done", "Close"], "CancelBarItemButton")).firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 15))
         capture("options-website-handoff", app: app)
         close.tap()
         XCTAssertTrue(app.navigationBars["Swift Radio"].waitForExistence(timeout: 10))
         XCTAssertTrue(toggle.isHittable)
-        // LNPopupUI may retain closed content in the accessibility tree. Check the
-        // interactive presentation, rather than requiring its views to be destroyed.
-        XCTAssertEqual(XCTWaiter.wait(for: collapsedPlayerExpectations(app), timeout: 10), .completed,
-                       "Closing the website returns to an interactive list and collapsed player")
+        if wide {
+            XCTAssertTrue(app.collectionViews.firstMatch.cells.firstMatch.isHittable)
+            XCTAssertTrue(options.isHittable)
+        } else {
+            // LNPopupUI may retain closed content in the accessibility tree. Check the
+            // interactive presentation, rather than requiring its views to be destroyed.
+            XCTAssertEqual(XCTWaiter.wait(for: collapsedPlayerExpectations(app), timeout: 10), .completed,
+                           "Closing the website returns to an interactive list and collapsed player")
+        }
         capture("website-returned-to-list", app: app)
     }
 
@@ -322,9 +451,20 @@ import XCTest
         // The share controls live in a remote process. Binding a mixed app/remote query by index
         // can count both Close buttons, then resolve index 1 against just the remote match.
         let close = app.buttons["header.closeButton"].firstMatch
-        let ready = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND isHittable == true"), object: close)
-        if XCTWaiter.wait(for: [ready], timeout: 60) == .completed { return close }
+        // The remote sheet can report a hittable button while still sliding down
+        // from the top edge. Wait for two matching frames before targeting it.
+        let deadline = ProcessInfo.processInfo.systemUptime + 60
+        var previous: CGRect?
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            if close.exists && close.isHittable {
+                let frame = close.frame
+                if !frame.isEmpty, frame == previous, app.windows.firstMatch.frame.contains(frame) { return close }
+                previous = frame
+            } else {
+                previous = nil
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        }
         capture("share-close-unavailable", app: app)
         let hierarchy = XCTAttachment(string: app.debugDescription)
         hierarchy.name = "share-close-unavailable-hierarchy"
@@ -364,19 +504,24 @@ import XCTest
         let station = app.staticTexts["MP3 file sample"].firstMatch
         XCTAssertTrue(station.waitForExistence(timeout: 30))
         if !station.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        let wide = usesTwoPanes(app)
         station.tap()
-        let indicator = app.buttons["showNowPlaying"]
-        XCTAssertTrue(indicator.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.otherElements["popupBar"].firstMatch.waitForExistence(timeout: 10))
-        capture("popup-bar-collapsed", app: app)
-        indicator.tap()
+        if !wide {
+            let indicator = app.buttons["showNowPlaying"]
+            XCTAssertTrue(indicator.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.otherElements["popupBar"].firstMatch.waitForExistence(timeout: 10))
+            capture("popup-bar-collapsed", app: app)
+            indicator.tap()
+        }
         let transport = app.buttons["playerTransport"]
         let options = app.buttons["playerOptions"]
         XCTAssertTrue(transport.waitForExistence(timeout: 10))
         XCTAssertTrue(transport.isHittable)
         XCTAssertTrue(options.isHittable, "Options must not overflow the popup's screen bounds")
-        XCTAssertTrue(app.frame.contains(transport.frame))
-        XCTAssertTrue(app.frame.contains(options.frame))
+        // On the unfolded Duo app.frame can report portrait coordinates for a landscape window.
+        let bounds = app.windows.firstMatch.frame
+        XCTAssertTrue(bounds.contains(transport.frame))
+        XCTAssertTrue(bounds.contains(options.frame), "Options \(options.frame) within \(bounds)")
         capture("player-controls-visible", app: app)
         options.tap()
         let info = app.buttons["About Station"].firstMatch
@@ -388,7 +533,7 @@ import XCTest
         let shareVisible = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isHittable == true"), object: share)
         XCTAssertEqual(XCTWaiter.wait(for: [sheetSettled, shareVisible], timeout: 10), .completed)
-        XCTAssertTrue(app.frame.contains(share.frame), "The last option must not be clipped")
+        XCTAssertTrue(bounds.contains(share.frame), "The last option \(share.frame) must fit within \(bounds)")
         capture("options-sheet", app: app)
         info.tap()
         XCTAssertTrue(app.navigationBars["About Station"].waitForExistence(timeout: 10),
@@ -399,6 +544,19 @@ import XCTest
             predicate: NSPredicate(format: "isHittable == true"), object: website)
         XCTAssertEqual(XCTWaiter.wait(for: [websiteIsReady], timeout: 10), .completed)
         capture("station-info-from-options", app: app)
+
+        if wide {
+            // The player stays visible beside the detail screen. Requesting the same
+            // station twice must still leave the list only one Back tap away.
+            options.tap()
+            XCTAssertTrue(info.waitForExistence(timeout: 5))
+            info.tap()
+            assertGone(share, "Options should close after the second request")
+            let back = app.buttons["BackButton"].firstMatch
+            if back.isHittable { back.tap() } else { app.navigationBars["About Station"].buttons.firstMatch.tap() }
+            XCTAssertTrue(app.collectionViews["wideStationList"].firstMatch.waitForExistence(timeout: 5))
+            assertGone(website, "One Back tap should leave station details")
+        }
     }
 
     func testAboutFeaturesNavigationAndDismissal() throws {
@@ -410,15 +568,19 @@ import XCTest
         about.tap()
         let introduction = app.staticTexts["aboutIntroduction"]
         XCTAssertTrue(introduction.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.frame.contains(introduction.frame))
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(introduction.frame))
         capture("about-introduction", app: app)
         app.buttons["Features"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Features"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Swift Codebase"].exists)
         capture("about-features", app: app)
-        app.navigationBars["Features"].buttons.firstMatch.tap()
-        let list = app.collectionViews.firstMatch
-        let logo = app.images["aboutFooterLogo"]
+        // On the Duo outer display, Back lives in the side rail outside the navigation bar.
+        let back = app.buttons["BackButton"].firstMatch
+        if back.isHittable { back.tap() } else { app.navigationBars["Features"].buttons.firstMatch.tap() }
+        // On iPad the station catalog remains in the accessibility tree behind this sheet.
+        let list = app.collectionViews["aboutList"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        let logo = list.images["aboutFooterLogo"].firstMatch
         for _ in 0..<4 {
             if logo.isHittable { break }
             list.swipeUp()

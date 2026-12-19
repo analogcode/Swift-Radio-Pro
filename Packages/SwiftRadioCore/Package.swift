@@ -5,7 +5,7 @@ let package = Package(
     name: "SwiftRadioCore",
     platforms: [.iOS(.v17)],
     products: [.library(name: "SwiftRadioCore", targets: ["SwiftRadioCore"])],
-    dependencies: [.package(url: "https://github.com/fethica/FRadioPlayer.git", .upToNextMinor(from: "0.4.0"))],
+    dependencies: [.package(url: "https://github.com/fethica/FRadioPlayer.git", .upToNextMinor(from: "0.5.1"))],
     targets: [
         .target(name: "SwiftRadioCore", dependencies: ["FRadioPlayer"],
                 swiftSettings: [.swiftLanguageMode(.v6)]),

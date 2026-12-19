@@ -361,7 +361,7 @@ import Testing
         #expect(service.elapsed == 91)
     }
 
-    /// The app owns resume-on-scrub, even when the engine only changes position (0.4).
+    /// The app owns resume-on-scrub, even when the engine only changes position.
     @Test(arguments: FakeRadioPlayer.Fidelity.allCases)
     func completedSeekResumesPausedFile(_ fidelity: FakeRadioPlayer.Fidelity) throws {
         let (engine, service) = try Self.seekableFile(fidelity)

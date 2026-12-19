@@ -12,7 +12,7 @@ import XCTest
 import FRadioPlayer
 @testable import SwiftRadioCore
 
-/// Exercises the production adapter with AVPlayer, including FRadioPlayer 0.4's independent seek.
+/// Exercises the production adapter with AVPlayer, including FRadioPlayer 0.5's independent seek.
 @MainActor final class RealEngineSeekTests: XCTestCase {
     private var files: [URL] = []
 

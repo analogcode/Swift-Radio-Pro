@@ -1,13 +1,13 @@
 {
-  "originHash" : "9906a01bbddc833a56f0a3b2b36623f626602dee062c60ecb36389398f83d03d",
+  "originHash" : "21b277168f3693bae46f2b22d8283f5e6ba0d9cac12c34a9b5485d17a62ee282",
   "pins" : [
     {
       "identity" : "fradioplayer",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/fethica/FRadioPlayer.git",
       "state" : {
-        "revision" : "8fff8f5f220acb1640e6cca9b18f9ca61f45075a",
-        "version" : "0.4.0"
+        "revision" : "b2e9b05cd0a57bef0ba78d3ee4e88c5043c0249a",
+        "version" : "0.5.1"
       }
     }
   ],

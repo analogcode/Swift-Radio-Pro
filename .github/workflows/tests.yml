@@ -59,3 +59,47 @@ jobs:
           name: test-results-ios27
           path: artifacts/
           retention-days: 14
+
+  compatibility:
+    name: Compact player (iOS ${{ matrix.ios }})
+    if: github.event_name == 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ios: '18.5'
+            model: iPhone-16
+          - ios: '17.5'
+            model: iPhone-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.3'
+      - name: Boot simulator
+        env:
+          IOS: ${{ matrix.ios }}
+          MODEL: ${{ matrix.model }}
+        run: |
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS//./-}"
+          if ! xcrun simctl list runtimes available | grep -Fq "$runtime"; then
+            # The older Xcode supplies the iOS 17 runtime catalog only.
+            DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer \
+              xcodebuild -downloadPlatform iOS -buildVersion "$IOS"
+          fi
+          id=$(xcrun simctl create "Swift Radio $IOS" "com.apple.CoreSimulator.SimDeviceType.$MODEL" "$runtime")
+          xcrun simctl bootstatus "$id" -b
+          echo "IOS_SIMULATOR_ID=$id" >> "$GITHUB_ENV"
+      - name: Check real playback, launch and player navigation
+        run: |
+          destination="platform=iOS Simulator,id=$IOS_SIMULATOR_ID"
+          (cd Packages/SwiftRadioCore && xcodebuild test -scheme SwiftRadioCore \
+            -destination "$destination" -only-testing:SwiftRadioCoreTests/RealEngineSeekTests \
+            -onlyUsePackageVersionsFromResolvedFile -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO)
+          xcodebuild test -project SwiftRadio.xcodeproj -scheme SwiftRadio \
+            -destination "$destination" -onlyUsePackageVersionsFromResolvedFile \
+            -only-testing:SwiftRadioUITests/SwiftRadioUITests/testStationsListRenders \
+            -only-testing:SwiftRadioUITests/SwiftRadioUITests/testPlayerControlsFitAndOptionsNavigate \
+            -parallel-testing-enabled NO -jobs 2 CODE_SIGNING_ALLOWED=NO

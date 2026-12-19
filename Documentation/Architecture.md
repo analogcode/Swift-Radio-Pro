@@ -35,12 +35,11 @@ Packages/SwiftRadioCore/
 
 ## The popup player
 
-[LNPopupUI](https://github.com/LeoNatan/LNPopupUI) draws the bar above the station list and expands it into the full player.
+`RootView` measures the usable window. At 641 points wide and 600 points high or larger, the station list and `WidePlayer` share the window. Otherwise `CompactPlayer` attaches [LNPopupUI](https://github.com/LeoNatan/LNPopupUI) to the station list. The keyboard does not affect this measurement. Both layouts use the same station store and player service.
 
-- **Presentation**: `RootView` attaches `.popup(isBarPresented:isPopupOpen:)` to the `NavigationStack`. The bar shows whenever `StationsStore.currentStation` is set, including when CarPlay made the selection.
-- **Bar content**: `NowPlayingView` feeds the title, artwork, progress, and play/pause button to the bar through `.popupTitle`, `.popupImage`, `.popupProgress`, and `.popupBarButtons`.
-- **Full player**: the same view's body is the expanded content: blurred artwork backdrop, marquee title, transport controls, and the options sheet.
-- **Sequencing**: options that leave the player (station info, station website) wait for the options sheet's `onDismiss`, close the popup, then run from `onClose`, so a push or a sheet never fights either dismissal animation.
+- **Compact windows.** A selection, including one from CarPlay, presents the mini player. Tapping the bar expands `NowPlayingView`. Folding an iPhone Duo creates the compact presentation with the current station.
+- **Wide windows.** The second pane prompts for a station until one is selected. It then shows `NowPlayingView` beside the catalog. When the system supplies a vertical toolbar edge, the player sits on that side and places AirPlay above Options near the bottom. With older SDKs the controls stay inline.
+- **Navigation.** Station info and website requests wait for the options sheet to close. In compact windows they also wait for the popup to close. A station or presentation change invalidates pending actions so they cannot open content from the previous station.
 
 ## Audio session and system controls
 

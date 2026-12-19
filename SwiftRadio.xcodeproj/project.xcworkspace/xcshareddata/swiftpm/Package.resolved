@@ -1,13 +1,13 @@
 {
-  "originHash" : "c1d25d2d752f0ff881ba5a81d8e14e2bc4d3d1f3986d4dfe86b7f7f63d342ff4",
+  "originHash" : "156cc998b5029f38c3dad84955c57ecaaa12e3ab7c782d557ba66672ba48af0c",
   "pins" : [
     {
       "identity" : "fradioplayer",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/fethica/FRadioPlayer.git",
       "state" : {
-        "revision" : "8fff8f5f220acb1640e6cca9b18f9ca61f45075a",
-        "version" : "0.4.0"
+        "revision" : "b2e9b05cd0a57bef0ba78d3ee4e88c5043c0249a",
+        "version" : "0.5.1"
       }
     },
     {
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/LeoNatan/LNPopupController.git",
       "state" : {
-        "revision" : "2c441458a4ed37a940ec01d63748f26375cae6e9",
-        "version" : "4.5.12"
+        "revision" : "96410b2498fabf227ea494bf09963a79c505e892",
+        "version" : "4.6.7"
       }
     },
     {
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/LeoNatan/LNPopupUI.git",
       "state" : {
-        "revision" : "9eb7413a6d8428ef83e598293963dc21dedc39f1",
-        "version" : "4.0.1"
+        "revision" : "d289b7042cdd62984bdaf99903b83672a54fc96d",
+        "version" : "4.0.6"
       }
     },
     {

@@ -17,10 +17,12 @@ import SwiftUI
     @Environment(StationsStore.self) private var stations
     @Environment(PlayerService.self) private var player
     @Binding var isPopupOpen: Bool
+    let showsPlayerBesideList: Bool
     @State private var showAbout = false
 
     var body: some View {
         catalog
+            .accessibilityIdentifier(showsPlayerBesideList ? "wideStationList" : "stationList")
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(GradientBackground())
@@ -38,7 +40,7 @@ import SwiftUI
                     .accessibilityLabel(Content.About.title)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NowPlayingToolbarSlot { isPopupOpen = true }
+                    if !showsPlayerBesideList { NowPlayingToolbarSlot { isPopupOpen = true } }
                 }
             }
             .sheet(isPresented: $showAbout) {

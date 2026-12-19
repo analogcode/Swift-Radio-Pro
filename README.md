@@ -3,10 +3,10 @@
 [![iOS build](https://github.com/analogcode/Swift-Radio-Pro/actions/workflows/ios.yml/badge.svg)](https://github.com/analogcode/Swift-Radio-Pro/actions/workflows/ios.yml)
 [![CarPlay build](https://github.com/analogcode/Swift-Radio-Pro/actions/workflows/carplay.yml/badge.svg)](https://github.com/analogcode/Swift-Radio-Pro/actions/workflows/carplay.yml)
 
-Open-source iOS radio app with a SwiftUI interface. Used by **80+ apps** on the App Store.
+Swift Radio is an open-source SwiftUI starter app for internet radio. Fork it, add your stations to [stations.json](SwiftRadio/Data/stations.json) and customize the artwork, colors and controls for your app.
 
 <p align="center">
-    <img alt="Swift Radio" src="swift-radio-preview.png" width="700">
+    <img src="swift-radio-preview.png" width="900" alt="Swift Radio on iPhone Duo, from left to right: folded with the mini player, open with stations beside Now Playing, and folded with the full player">
 </p>
 
 **Looking for Android?** See [Swift Radio Android](https://github.com/fethica/Swift-Radio-Android). Same station format, native Kotlin and Jetpack Compose.
@@ -14,7 +14,7 @@ Open-source iOS radio app with a SwiftUI interface. Used by **80+ apps** on the 
 ## Features
 
 - Stream live radio with background audio playback
-- Scrubber and progress bar for non-live streams
+- Seek and track progress in audio files with a known duration
 - Apple CarPlay support
 - Album art and track metadata from streams and iTunes API
 - Lock screen and Control Center integration
@@ -23,7 +23,13 @@ Open-source iOS radio app with a SwiftUI interface. Used by **80+ apps** on the 
 - Localization-ready via Xcode String Catalog
 - About screen with email, sharing, and external links
 
-Built on [FRadioPlayer](https://github.com/fethica/FRadioPlayer) for streaming, metadata parsing, and iTunes album art fetching.
+## iPhone Duo and iPad
+
+Select a station on an open iPhone Duo to see Now Playing beside the list. Fold the phone during playback and the same station appears in the mini player. Tap the bar to open the full player. Unfold the phone to return to the two-pane layout.
+
+The layout follows the available window size. A roomy iPad window also shows both panes. Narrower windows and regular iPhones use the mini player. When the system provides a vertical toolbar edge, AirPlay and Options appear there after you select a station.
+
+Swift Radio uses [FRadioPlayer 0.5.1](https://github.com/fethica/FRadioPlayer/releases/tag/0.5.1) for playback, metadata and artwork lookup. This update protects a new station selection when the previous stream stops or fails. See the [4.1.0 release notes](Documentation/Releases/4.1.0.md) for changes that affect forks.
 
 ## Requirements
 
@@ -35,18 +41,14 @@ Dependencies resolve through Swift Package Manager, so there's nothing to instal
 
 ## Getting Started
 
-1. Open `SwiftRadio.xcodeproj` in Xcode
-2. Edit `SwiftRadio/Config/Config.swift` to set your stations URL, contact email, website, and other app-wide settings
-3. Update your stations in `SwiftRadio/Data/stations.json` or host the file remotely
-4. Build and run
+1. Open `SwiftRadio.xcodeproj` in Xcode and select the `SwiftRadio` scheme.
+2. Choose an iPhone simulator and run the sample app with ⌘R.
+3. Edit [Config.swift](SwiftRadio/Config/Config.swift) to set the contact email, website and app settings.
+4. Edit the bundled [stations.json](SwiftRadio/Data/stations.json), or set `Config.useLocalStations` to `false` and point `Config.stationsURL` to your hosted JSON file.
 
 ### Adding a station
 
-1. Add an entry to `SwiftRadio/Data/stations.json`, or to the JSON you host at `Config.stationsURL`
-2. Add a square image to `SwiftRadio/Images.xcassets/Stations/` and name the image set exactly like the station's `imageURL`
-3. Build and run: no code change is needed
-
-Each station supports these fields:
+Add an object like this one to the top-level `station` array in your catalog. Replace the sample stream URL with your own. For a bundled image, add a square image set to `SwiftRadio/Images.xcassets/Stations/` with the same name as `imageURL`.
 
 ```json
 {
@@ -69,7 +71,7 @@ The template works at any catalog size, so a single-station app is mostly config
 
 - **Trim the catalog**: leave one entry in `stations.json` and keep `Config.useLocalStations = true`.
 - **Drop the controls it doesn't need**: set `Config.hideNextPreviousButtons = true` and leave `Config.searchable = false`.
-- **Open on the player**: call `StationsStore.select(_:)` once the catalog loads and set `RootView`'s `popupOpen` to `true`. The one-row list stays behind the player as the back destination.
+- **Choose the initial presentation.** For autoplay, call `StationsStore.select(_:)` once after loading the catalog. This starts playback. In wide windows the selection fills the player pane. To open the full player automatically in compact windows, set `CompactPlayer`’s `popupOpen` after presenting the bar for the initial selection.
 - **Rebrand**: replace `logo` and the station image in `Images.xcassets`, then edit the strings in `Localizable.xcstrings`.
 
 ### Customizing text and translation
@@ -82,7 +84,7 @@ SwiftUI owns the app's screens and navigation. `AppEnvironment` creates shared s
 
 `SwiftRadioCore` is a local Swift package that separates playback, station catalogs, artwork and system-media integration from presentation. Its dependency boundaries let us test playback and catalog behavior without launching the UI. Small UIKit adapters remain for the popup player, marquee text, indicators and system presentations.
 
-See the [SwiftRadioCore guide](Packages/SwiftRadioCore/README.md) for service boundaries and the [architecture guide](Documentation/Architecture.md) for the source map, popup flow and system controls.
+See the [SwiftRadioCore guide](Packages/SwiftRadioCore/README.md) for service boundaries and the [architecture guide](Documentation/Architecture.md) for the source map, adaptive layout and system controls.
 
 ## Testing
 
@@ -95,8 +97,8 @@ The [visual parity protocol](Documentation/SwiftUIParity.md) covers screenshots,
 | Library | Purpose |
 |---------|---------|
 | [FRadioPlayer](https://github.com/fethica/FRadioPlayer) | Audio playback, stream metadata and artwork lookup, behind SwiftRadioCore |
-| [LNPopupUI](https://github.com/LeoNatan/LNPopupUI) | SwiftUI popup bar and expanded player |
-| [MarqueeLabel](https://github.com/cbpowell/MarqueeLabel) | Scrolling title in the expanded player |
+| [LNPopupUI](https://github.com/LeoNatan/LNPopupUI) | Mini player and expanded player in compact windows |
+| [MarqueeLabel](https://github.com/cbpowell/MarqueeLabel) | Scrolling title in Now Playing |
 | [NVActivityIndicatorView](https://github.com/ninjaprox/NVActivityIndicatorView) | Playback equalizer and buffering animations |
 
 Swift Package Manager manages these libraries. LNPopupUI also brings in LNPopupController, LNSwiftUIUtils and, through LNPopupController, LNSystemMarqueeLabel. `SwiftRadioCore` is included in this repository as a local package. The checked-in lockfiles record the exact resolved versions.

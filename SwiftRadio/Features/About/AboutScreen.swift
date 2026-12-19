@@ -67,6 +67,7 @@ struct AboutScreen: View {
                     .listRowSeparator(.hidden)
                 }
             }
+            .accessibilityIdentifier("aboutList")
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .contentMargins(.horizontal, 20, for: .scrollContent)
