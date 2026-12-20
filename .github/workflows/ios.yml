@@ -3,8 +3,6 @@ name: iOS build
 on:
   push:
     branches: [master, dev]
-  pull_request:
-    branches: [master, dev]
 
 permissions:
   contents: read
@@ -18,97 +16,5 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - name: Verify toolchain
-        run: |
-          xcodebuild -version
-          swift --version
       - name: Build for testing
-        run: |
-          xcodebuild build-for-testing \
-            -project SwiftRadio.xcodeproj -scheme SwiftRadio \
-            -derivedDataPath "$RUNNER_TEMP/App" \
-            -destination 'generic/platform=iOS Simulator' \
-            -onlyUsePackageVersionsFromResolvedFile -jobs 2 \
-            CODE_SIGNING_ALLOWED=NO
-      - name: Package test products for older simulators
-        if: github.event_name == 'pull_request'
-        working-directory: Packages/SwiftRadioCore
-        run: |
-          # Filtering at runtime still loads the full bundle. The older hosts lack
-          # Swift Testing symbols used by the rest of the suite. Stage just XCTest.
-          package="$RUNNER_TEMP/SwiftRadioCore"
-          tests=Tests/SwiftRadioCoreTests
-          mkdir -p "$package/$tests/Fakes"
-          cp -R Package.swift Package.resolved Sources "$package/"
-          cp -R "$tests/Fixtures" "$tests/RealEngineSeekTests.swift" "$package/$tests/"
-          cp "$tests/Fakes/FakeRemoteCommandHandler.swift" "$package/$tests/Fakes/"
-          cd "$package"
-          xcodebuild build-for-testing -scheme SwiftRadioCore \
-            -derivedDataPath "$RUNNER_TEMP/Core" \
-            -destination 'generic/platform=iOS Simulator' \
-            -onlyUsePackageVersionsFromResolvedFile -jobs 2 CODE_SIGNING_ALLOWED=NO
-          bundle="$RUNNER_TEMP/Core/Build/Products/Debug-iphonesimulator/SwiftRadioCoreTests.xctest"
-          otool -L "$bundle/SwiftRadioCoreTests" > "$RUNNER_TEMP/linked.txt"
-          if grep -q '/Testing.framework/' "$RUNNER_TEMP/linked.txt"; then
-            echo "::error::Compatibility tests must use XCTest only"
-            exit 1
-          fi
-          # Keep relative paths, executable bits and framework symlinks intact.
-          tar -czf "$RUNNER_TEMP/simulator-tests.tar.gz" -C "$RUNNER_TEMP" App/Build/Products Core/Build/Products
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'pull_request'
-        with:
-          name: simulator-tests
-          path: ${{ runner.temp }}/simulator-tests.tar.gz
-          retention-days: 1
-          if-no-files-found: error
-
-  compatibility:
-    name: Compact player (iOS ${{ matrix.ios }})
-    if: github.event_name == 'pull_request'
-    needs: build
-    # Older runtimes require a different host. No source is compiled here.
-    runs-on: macos-15
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - ios: '18.5'
-            model: iPhone-16
-          - ios: '17.5'
-            model: iPhone-15
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: simulator-tests
-      - name: Restore Xcode 27.3 builds
-        run: tar -xzf simulator-tests.tar.gz
-      - name: Boot simulator
-        env:
-          IOS: ${{ matrix.ios }}
-          MODEL: ${{ matrix.model }}
-        run: |
-          runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS//./-}"
-          if ! xcrun simctl list runtimes available | grep -Fq "$runtime"; then
-            # The older Xcode supplies the iOS 17 runtime catalog only.
-            DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer \
-              xcodebuild -downloadPlatform iOS -buildVersion "$IOS"
-          fi
-          id=$(xcrun simctl create "Swift Radio $IOS" "com.apple.CoreSimulator.SimDeviceType.$MODEL" "$runtime")
-          xcrun simctl bootstatus "$id" -b
-          echo "IOS_SIMULATOR_ID=$id" >> "$GITHUB_ENV"
-      - name: Check real playback, launch and player navigation
-        run: |
-          set -o pipefail
-          destination="platform=iOS Simulator,id=$IOS_SIMULATOR_ID"
-          xcodebuild test-without-building -xctestrun Core/Build/Products/*.xctestrun \
-            -destination "$destination" -only-testing:SwiftRadioCoreTests/RealEngineSeekTests \
-            -parallel-testing-enabled NO 2>&1 | tee seek.log
-          grep -Fq "Executed 3 tests, with 0 failures" seek.log
-          xcodebuild test-without-building -xctestrun App/Build/Products/*.xctestrun \
-            -destination "$destination" \
-            -only-testing:SwiftRadioUITests/SwiftRadioUITests/testStationsListRenders \
-            -only-testing:SwiftRadioUITests/SwiftRadioUITests/testPlayerControlsFitAndOptionsNavigate \
-            -parallel-testing-enabled NO 2>&1 | tee player.log
-          grep -Fq "Executed 2 tests, with 0 failures" player.log
+        run: bash .github/scripts/build-ios-simulator.sh

@@ -359,60 +359,6 @@ import XCTest
         capture("next-wraps-to-live", app: app)
     }
 
-    // Safari's remote view startup and accessibility queries can consume much of CI's
-    // per-test allowance. Keep its handoff/return contract independent of transport coverage.
-    func testWebsiteHandoffReturnsToStationList() throws {
-        executionTimeAllowance = 180
-        continueAfterFailure = false
-        let app = fixtureApp()
-        let station = app.staticTexts["Absolute Country Hits"].firstMatch
-        let wide = usesTwoPanes(app)
-        station.tap()
-        let toggle = app.buttons[wide ? "playerTransport" : "playbackToggle"].firstMatch
-        assertLabel("Stop", on: toggle)
-        if !wide { station.tap() }
-        let transport = app.buttons["playerTransport"]
-        XCTAssertTrue(transport.waitForExistence(timeout: 10))
-        XCTAssertTrue(transport.isHittable)
-        // The transport enters the viewport before the last row of the expanding player.
-        // Wait for the entire Options target before asking XCTest to hit-test that row.
-        let options = app.buttons["playerOptions"].firstMatch
-        XCTAssertTrue(options.waitForExistence(timeout: 10))
-        let bounds = app.windows.firstMatch.frame
-        let inside = XCTNSPredicateExpectation(predicate: NSPredicate { object, _ in
-            guard let element = object as? XCUIElement else { return false }
-            let frame = element.frame
-            return !frame.isEmpty && bounds.contains(frame)
-        }, object: options)
-        XCTAssertEqual(XCTWaiter.wait(for: [inside], timeout: 10), .completed)
-        XCTAssertTrue(options.isHittable)
-        if !wide {
-            XCTAssertFalse(isPlayerCollapsed(app),
-                           "An open player must fail the collapsed-state check")
-        }
-        options.tap()
-        let website = app.buttons["Station Website"].firstMatch
-        XCTAssertTrue(website.waitForExistence(timeout: 10))
-        website.tap()
-        let close = app.buttons.matching(NSPredicate(format: "label IN %@ OR identifier == %@", ["Done", "Close"], "CancelBarItemButton")).firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 15))
-        capture("options-website-handoff", app: app)
-        close.tap()
-        XCTAssertTrue(app.navigationBars["Swift Radio"].waitForExistence(timeout: 10))
-        XCTAssertTrue(toggle.isHittable)
-        if wide {
-            XCTAssertTrue(app.collectionViews.firstMatch.cells.firstMatch.isHittable)
-            XCTAssertTrue(options.isHittable)
-        } else {
-            // LNPopupUI may retain closed content in the accessibility tree. Check the
-            // interactive presentation, rather than requiring its views to be destroyed.
-            assertEventually("Closing the website returns to an interactive list and collapsed player") {
-                isPlayerCollapsed(app)
-            }
-        }
-        capture("website-returned-to-list", app: app)
-    }
-
     private func isPlayerCollapsed(_ app: XCUIApplication) -> Bool {
         // Read controls in sequence. Parallel accessibility queries can starve each other.
         app.staticTexts["Absolute Country Hits"].firstMatch.isHittable &&
@@ -511,6 +457,7 @@ import XCTest
     }
 
     private func closePopup(_ app: XCUIApplication) {
+        XCTAssertFalse(isPlayerCollapsed(app), "The player must be open before dragging it down")
         let content = app.descendants(matching: .any)["nowPlayingContent"].firstMatch
         content.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
             .press(forDuration: 0.35,

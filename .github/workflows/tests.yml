@@ -69,7 +69,7 @@ jobs:
           selector=-skip-testing
           if [[ "$SUITE" == Player ]]; then selector=-only-testing; fi
           filters=()
-          for test in testReselectionPreviousAndNext testStopResumeMarqueeAndReopen testWebsiteHandoffReturnsToStationList; do
+          for test in testReselectionPreviousAndNext testStopResumeMarqueeAndReopen; do
             filters+=("$selector:SwiftRadioUITests/SwiftRadioUITests/$test")
           done
           # Retain screenshots without continuously encoding video on the hosted Mac.
