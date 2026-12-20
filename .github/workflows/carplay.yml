@@ -11,22 +11,13 @@ permissions:
 
 jobs:
   build:
-    name: Build SwiftRadio-CarPlay (Xcode ${{ matrix.xcode }})
+    name: Build SwiftRadio-CarPlay (Xcode 27.3)
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-26
-            xcode: '26.6'
-          - runner: xcode-27
-            xcode: '27.0'
-    runs-on: ${{ matrix.runner }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: ${{ matrix.xcode }}
       - name: Verify toolchain
         run: |
           xcodebuild -version

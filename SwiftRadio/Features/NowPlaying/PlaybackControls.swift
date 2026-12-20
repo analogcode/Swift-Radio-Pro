@@ -11,6 +11,44 @@
 import SwiftRadioCore
 import SwiftUI
 
+/// The popup has its own presentation host. Keep actions inside it so they
+/// leave with the player, without changing the station list's navigation bar.
+@available(iOS 26, *)
+@MainActor struct VerticalPlayerActions: View {
+    let edge: HorizontalEdge
+    let onMore: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            AirPlayButton()
+                .frame(width: 44, height: 44)
+            PlayerOptionsButton(onMore: onMore)
+        }
+        .glassEffect()
+        .padding(.horizontal, 26)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: edge == .trailing ? .bottomTrailing : .bottomLeading)
+        .ignoresSafeArea(.container, edges: edge == .trailing ? .trailing : .leading)
+    }
+}
+
+@MainActor private struct PlayerOptionsButton: View {
+    let onMore: () -> Void
+
+    var body: some View {
+        Button(action: onMore) {
+            Image(systemName: "list.dash")
+                .font(.system(size: 17))
+                .foregroundStyle(Color(uiColor: Config.tintColor).opacity(0.7))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text("player.options"))
+        .accessibilityIdentifier("playerOptions")
+    }
+}
+
 /// Transport cluster for the popup: seek slider with time labels for files, a LIVE badge for
 /// streams, previous/play/next, the AirPlay route picker, and the "more" options button.
 @MainActor struct PlaybackControls: View {
@@ -19,7 +57,7 @@ import SwiftUI
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Opens the options sheet owned by NowPlayingView.
-    let onMore: () -> Void
+    let onMore: (() -> Void)?
 
     /// Holds the in-flight drag position so playback time does not fight the user's finger.
     @State private var scrubPosition: Double?
@@ -31,20 +69,13 @@ import SwiftUI
                 .frame(minHeight: 44, maxHeight: .infinity, alignment: .top)
             transport
                 .frame(minHeight: 64, maxHeight: .infinity)
-            HStack(spacing: 40) {
-                AirPlayButton()
-                    .frame(width: 44, height: 44)
-                Button(action: onMore) {
-                    Image(systemName: "list.dash")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Color(uiColor: Config.tintColor).opacity(0.7))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            if let onMore {
+                HStack(spacing: 40) {
+                    AirPlayButton().frame(width: 44, height: 44)
+                    PlayerOptionsButton(onMore: onMore)
                 }
-                .accessibilityLabel(Text("player.options"))
-                .accessibilityIdentifier("playerOptions")
+                .frame(minHeight: 44, maxHeight: .infinity, alignment: .bottom)
             }
-            .frame(minHeight: 44, maxHeight: .infinity, alignment: .bottom)
         }
         .onChange(of: stations.currentStation?.id) { scrubPosition = nil }
     }

@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 
 devices = json.loads(subprocess.check_output(
     ["xcrun", "simctl", "list", "devices", "available", "--json"], text=True
@@ -11,5 +12,6 @@ candidates = [device for runtime, entries in devices.items()
               for device in entries if device["name"].startswith("iPhone")]
 if not candidates:
     raise SystemExit("No installed iOS 27 iPhone simulator; check the runner image.")
-candidates.sort(key=lambda device: (device["name"] != "iPhone 18 Pro", device["name"]))
+preferred = sys.argv[1] if len(sys.argv) > 1 else "iPhone 18 Pro"
+candidates.sort(key=lambda device: (device["name"] != preferred, device["name"]))
 print(candidates[0]["udid"])

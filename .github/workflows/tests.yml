@@ -11,51 +11,83 @@ permissions:
 
 jobs:
   test:
-    name: Core and UI tests (iOS 27)
+    name: ${{ matrix.suite }} tests (iOS 27)
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [Core, UI, Player]
     runs-on: xcode-27
-    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '27.0'
+      # Keep the simulator shut down during compilation on the hosted Mac.
+      - name: Build the selected suite before booting the simulator
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          mkdir -p artifacts
+          # These products only run on this Mac. Avoid building a second architecture.
+          arch=$(uname -m)
+          if [[ "$SUITE" == "Core" ]]; then
+            (cd Packages/SwiftRadioCore && xcodebuild build-for-testing -scheme SwiftRadioCore \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath "$RUNNER_TEMP/SwiftRadioCore" \
+              -onlyUsePackageVersionsFromResolvedFile -jobs 2 ARCHS="$arch" CODE_SIGNING_ALLOWED=NO)
+          else
+            xcodebuild build-for-testing -project SwiftRadio.xcodeproj -scheme SwiftRadio \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath "$RUNNER_TEMP/SwiftRadioUI" \
+              -onlyUsePackageVersionsFromResolvedFile -jobs 2 ARCHS="$arch" CODE_SIGNING_ALLOWED=NO
+          fi
       - name: Boot available iOS 27 simulator
         run: |
-          device_id=$(python3 .github/scripts/select-simulator.py)
+          device_id=$(python3 .github/scripts/select-simulator.py "iPhone 17e")
           xcrun simctl bootstatus "$device_id" -b
           echo "IOS_SIMULATOR_ID=$device_id" >> "$GITHUB_ENV"
-          mkdir -p artifacts
       - name: Core and real-engine tests
-        working-directory: Packages/SwiftRadioCore
+        if: matrix.suite == 'Core'
         run: |
           set -o pipefail
-          xcodebuild test -scheme SwiftRadioCore \
+          xcodebuild test-without-building -xctestrun "$RUNNER_TEMP/SwiftRadioCore/Build/Products/"*.xctestrun \
             -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_ID" \
-            -derivedDataPath "$RUNNER_TEMP/SwiftRadioCore" \
             -resultBundlePath "$GITHUB_WORKSPACE/artifacts/Core.xcresult" \
-            -onlyUsePackageVersionsFromResolvedFile \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
-            -jobs 2 CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/core.log"
+            2>&1 | tee "$GITHUB_WORKSPACE/artifacts/core.log"
       - name: UI regression tests
+        if: matrix.suite != 'Core'
+        env:
+          SUITE: ${{ matrix.suite }}
         # Live radio availability is a separate integration check. All
         # remaining UI tests run; failures are retained rather than retried away.
         run: |
           set -o pipefail
-          xcodebuild test -project SwiftRadio.xcodeproj -scheme SwiftRadio \
+          # Give the long playback scenarios a fresh simulator. The UI job runs
+          # every other non-live test, including new cases added by forks.
+          selector=-skip-testing
+          if [[ "$SUITE" == Player ]]; then selector=-only-testing; fi
+          filters=()
+          for test in testReselectionPreviousAndNext testStopResumeMarqueeAndReopen; do
+            filters+=("$selector:SwiftRadioUITests/SwiftRadioUITests/$test")
+          done
+          # Retain screenshots without continuously encoding video on the hosted Mac.
+          products=("$RUNNER_TEMP/SwiftRadioUI/Build/Products/"*.xctestrun)
+          test "${#products[@]}" -eq 1
+          plutil -replace SwiftRadioUITests.PreferredScreenCaptureFormat -string screenshots "${products[0]}"
+          xcodebuild test-without-building -xctestrun "${products[0]}" "${filters[@]}" \
             -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_ID" \
-            -derivedDataPath "$RUNNER_TEMP/SwiftRadioUI" \
             -resultBundlePath "$GITHUB_WORKSPACE/artifacts/UI.xcresult" \
             -skip-testing:SwiftRadioUITests/SwiftRadioUITests/testPopupNavigationAndRefresh \
-            -onlyUsePackageVersionsFromResolvedFile \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 180 \
-            -jobs 2 CODE_SIGNING_ALLOWED=NO 2>&1 | tee artifacts/ui.log
+            2>&1 | tee artifacts/ui.log
       - name: Retain test results and screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-ios27
+          name: test-results-ios27-${{ matrix.suite }}
           path: artifacts/
           retention-days: 14

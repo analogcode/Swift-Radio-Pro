@@ -54,7 +54,7 @@ import SwiftRadioCore
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard let self else { return }
-            // FRadioPlayer 0.4 preserves transport; PlayerService owns resume-on-scrub.
+            // FRadioPlayer 0.5 preserves transport; PlayerService owns resume-on-scrub.
             completion()
             observer?.playTimeDidChange(seconds, duration: duration ?? 0)
         }

@@ -212,7 +212,7 @@ import FRadioPlayer
                 guard service.seekGeneration == generation else { return }
                 service.isSeeking = false
                 service.publishesNextTick = true
-                // Resume-on-scrub is app policy. FRadioPlayer 0.4 seeks without changing
+                // Resume-on-scrub is app policy. FRadioPlayer 0.5 seeks without changing
                 // transport, so only this still-current completion may resume playback.
                 if service.transportIntent == .playing {
                     if !service.player.isPlaying { service.player.play() }
@@ -339,7 +339,7 @@ import FRadioPlayer
         self.track = track
         syncAndPublish()
     }
-    /// FRadioPlayer 0.4 rejects superseded lookups. The app also requires track context before
+    /// FRadioPlayer 0.5 rejects superseded lookups. The app also requires track context before
     /// accepting artwork and keys downloaded images to station/URL identity, so injected or late
     /// application events cannot replace the current station's fallback.
     public func artworkDidChange(_ url: URL?) {
@@ -418,7 +418,7 @@ extension PlayerService {
         }
         func addObserver(_ observer: any RadioPlayerEvents) { self.observer = observer }
 
-        // FRadioPlayer 0.4 guarantees main-actor observer delivery. Keep the defensive adapter
+        // FRadioPlayer 0.5 guarantees main-actor observer delivery. Keep the defensive adapter
         // boundary: production callbacks run inline, preserving ordering, while explicitly
         // injected background callbacks hop before touching application state. Only application
         // values cross that boundary; vendor metadata is reduced to strings here.

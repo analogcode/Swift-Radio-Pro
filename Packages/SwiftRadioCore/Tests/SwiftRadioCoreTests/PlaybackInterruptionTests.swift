@@ -11,7 +11,7 @@ import MediaPlayer
 import Testing
 @testable import SwiftRadioCore
 
-/// FRadioPlayer 0.4 observes AVAudioSession interruptions and route changes itself and answers
+/// FRadioPlayer 0.5 observes AVAudioSession interruptions and route changes itself and answers
 /// with its own play()/pause(), which reach the service only as playback-state events. These tests
 /// drive those vendor handlers through the fake and check how the service's transport intent
 /// treats them, together with the state the CarPlay list derives its playing badge from.

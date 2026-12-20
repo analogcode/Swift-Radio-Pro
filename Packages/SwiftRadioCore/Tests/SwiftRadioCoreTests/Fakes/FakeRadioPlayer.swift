@@ -13,7 +13,7 @@ import Foundation
 
 /// Records transport commands and exposes all six application-owned event callbacks.
 ///
-/// `.recording` only records calls. `.vendor` also reproduces what FRadioPlayer 0.4.0 does
+/// `.recording` only records calls. `.vendor` also reproduces what FRadioPlayer 0.5.1 does
 /// synchronously inside those calls, so ordering bugs show up against the real engine's shape:
 /// - `play`/`pause`/`stop` emit `playbackStateDidChange` re-entrantly, only when the value changes,
 ///   and do nothing without a stream (the vendor has no `AVPlayer` until `radioURL` is set);
@@ -99,7 +99,7 @@ import Foundation
         observer?.durationDidChange(value)
     }
 
-    // FRadioPlayer 0.4 handles session notifications and preserves transport intent.
+    // FRadioPlayer 0.5 handles session notifications and preserves transport intent.
     // The app observes the resulting playback-state events.
     func interruptionBegan() {
         let resume = resumeAfterInterruption ?? isPlaying

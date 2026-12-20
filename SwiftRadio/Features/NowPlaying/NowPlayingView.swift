@@ -12,18 +12,40 @@ import LNPopupUI
 import SwiftRadioCore
 import SwiftUI
 
-/// Full-screen popup player: blurred artwork backdrop, marquee metadata, transport controls,
+/// A sheet can finish dismissing after the player that opened it has gone.
+/// Its callbacks retain this reference and can check the current generation.
+@MainActor final class PlayerOptionsSession {
+    private(set) var generation = UUID()
+    func invalidate() { generation = UUID() }
+}
+
+/// RadioStation equality deliberately ignores the website. Player actions must
+/// also expire after a catalog refresh that changes only that field.
+struct PlayerStation: Hashable {
+    let station: SwiftRadioCore.RadioStation
+    private let website: String?
+
+    init(_ station: SwiftRadioCore.RadioStation) {
+        self.station = station
+        website = station.website
+    }
+}
+
+/// Shared popup and wide player: blurred artwork backdrop, marquee metadata, transport controls,
 /// and the LNPopup bar configuration (title, image, progress, transport button).
 /// SwiftUI successor to NowPlayingViewController.
 @MainActor struct NowPlayingView: View {
     @Environment(StationsStore.self) private var stations
     @Environment(PlayerService.self) private var player
     @Environment(\.artworkLoader) private var artworkLoader
+    @Environment(\.playerActionEdge) private var actionEdge
     @Environment(\.openURL) private var openURL
 
-    /// RootView-owned requests; RootView runs them after the popup has closed.
+    let optionsSession: PlayerOptionsSession
+
+    /// The compact player waits for its popup to close before navigating.
     let requestInfo: (SwiftRadioCore.RadioStation) -> Void
-    let requestWebsite: (URL) -> Void
+    let requestWebsite: (SwiftRadioCore.RadioStation, URL) -> Void
 
     @State private var presentedSheet: PlayerSheet?
     /// Effective artwork (track art when the stream supplies it, else station art) used for
@@ -31,26 +53,41 @@ import SwiftUI
     @State private var displayedArtwork: UIImage?
     /// Station artwork source `displayedArtwork` belongs to; a track-only change keeps it.
     @State private var displayedArtworkStationKey: String?
-    @State private var pendingOption: NowPlayingOption?
+    @State private var pendingOption: (context: OptionsContext, action: NowPlayingOption)?
 
     var body: some View {
         GeometryReader { geometry in
             if let station = stations.currentStation {
-                NowPlayingContent(station: station, artworkURL: player.artworkURL,
-                                  title: title, subtitle: subtitle,
-                                  isPlaying: player.state == .playing,
-                                  isBuffering: player.isBuffering,
-                                  availableSize: geometry.size) {
-                    presentedSheet = .options(OptionsContext(station: station, artwork: displayedArtwork,
+                // Short windows leave too little space below the status area.
+                let edge = geometry.size.height >= 480 ? actionEdge : nil
+                let showOptions = {
+                    presentedSheet = .options(OptionsContext(generation: optionsSession.generation,
+                                                             station: station, artwork: displayedArtwork,
                                                              track: player.track, artist: player.artist,
                                                              hasTrackArtwork: player.artworkURL != nil))
                 }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("nowPlayingContent")
+                ZStack {
+                    NowPlayingContent(station: station, artworkURL: player.artworkURL,
+                                      title: title, subtitle: subtitle,
+                                      isPlaying: player.state == .playing,
+                                      isBuffering: player.isBuffering,
+                                      availableSize: geometry.size, onMore: edge == nil ? showOptions : nil)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("nowPlayingContent")
+                    if #available(iOS 26, *), let edge {
+                        VerticalPlayerActions(edge: edge, onMore: showOptions)
+                    }
+                }
             }
         }
         // A background must not contribute the source image's intrinsic size to layout.
         .background { NowPlayingBackground(image: displayedArtwork) }
+        .onChange(of: stations.currentStation.map(PlayerStation.init)) { _, selection in
+            // CarPlay or the system controls can switch stations while Options is open.
+            if case .options(let context) = presentedSheet, PlayerStation(context.station) != selection {
+                presentedSheet = nil
+            }
+        }
         .sheet(item: $presentedSheet, onDismiss: performPendingOption) { sheet in
             switch sheet {
             case .options(let context):
@@ -60,10 +97,10 @@ import SwiftUI
                     track: context.track,
                     artist: context.artist,
                     hasTrackArtwork: context.hasTrackArtwork,
-                    requestInfo: { pendingOption = .info(context.station) },
-                    requestWebsite: { pendingOption = .website($0) },
-                    requestMusic: { pendingOption = .music($0) },
-                    requestShare: { pendingOption = .share($0) }
+                    requestInfo: { pendingOption = (context, .info) },
+                    requestWebsite: { pendingOption = (context, .website($0)) },
+                    requestMusic: { pendingOption = (context, .music($0)) },
+                    requestShare: { pendingOption = (context, .share($0)) }
                 )
             case .share(let payload):
                 ActivityView(items: payload.items)
@@ -79,17 +116,21 @@ import SwiftUI
     private func performPendingOption() {
         let option = pendingOption
         pendingOption = nil
-        switch option {
-        case .info(let station): requestInfo(station)
-        case .website(let url): requestWebsite(url)
+        guard let option, option.context.generation == optionsSession.generation,
+              let current = stations.currentStation,
+              PlayerStation(option.context.station) == PlayerStation(current) else { return }
+        switch option.action {
+        case .info: requestInfo(current)
+        case .website(let url):
+            guard current.website.flatMap({ URL(string: $0) }) == url else { return }
+            requestWebsite(current, url)
         case .music(let url): openURL(url)
         case .share(let items): presentedSheet = .share(SharePayload(items: items))
-        case nil: break
         }
     }
 
     private enum NowPlayingOption {
-        case info(SwiftRadioCore.RadioStation)
+        case info
         case website(URL)
         case music(URL)
         case share([Any])
@@ -102,6 +143,7 @@ import SwiftUI
 
     /// Snapshot a coherent station/metadata pair for the duration of an options presentation.
     private struct OptionsContext: Identifiable {
+        let generation: UUID
         let id = UUID()
         let station: SwiftRadioCore.RadioStation
         let artwork: UIImage?
@@ -194,7 +236,7 @@ import SwiftUI
     let isPlaying: Bool
     let isBuffering: Bool
     let availableSize: CGSize
-    let onMore: () -> Void
+    let onMore: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {

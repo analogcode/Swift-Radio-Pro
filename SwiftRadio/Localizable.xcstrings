@@ -619,6 +619,17 @@
         }
       }
     },
+    "player.chooseStation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a station"
+          }
+        }
+      }
+    },
     "player.liveBadge" : {
       "extractionState" : "manual",
       "localizations" : {

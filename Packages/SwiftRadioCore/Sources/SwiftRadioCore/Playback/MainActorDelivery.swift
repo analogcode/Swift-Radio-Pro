@@ -12,7 +12,7 @@ import Foundation
 
 /// Delivers a vendor callback to the main actor without asserting where it came from.
 ///
-/// The supported FRadioPlayer 0.4 engine already delivers on the main actor. This defensive
+/// The supported FRadioPlayer 0.5 engine already delivers on the main actor. This defensive
 /// boundary also supports explicitly injected background events without an actor assertion.
 /// Main-thread delivery stays synchronous and ordered with transport commands; other threads
 /// hop before touching application state.
