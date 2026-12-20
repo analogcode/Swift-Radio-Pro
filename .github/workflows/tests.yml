@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [Core, UI]
+        suite: [Core, UI, Player]
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
@@ -57,16 +57,26 @@ jobs:
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
             2>&1 | tee "$GITHUB_WORKSPACE/artifacts/core.log"
       - name: UI regression tests
-        if: matrix.suite == 'UI'
+        if: matrix.suite != 'Core'
+        env:
+          SUITE: ${{ matrix.suite }}
         # Live radio availability is a separate integration check. All
         # remaining UI tests run; failures are retained rather than retried away.
         run: |
           set -o pipefail
+          # Give the long playback scenarios a fresh simulator. The UI job runs
+          # every other non-live test, including new cases added by forks.
+          selector=-skip-testing
+          if [[ "$SUITE" == Player ]]; then selector=-only-testing; fi
+          filters=()
+          for test in testReselectionPreviousAndNext testStopResumeMarqueeAndReopen testWebsiteHandoffReturnsToStationList; do
+            filters+=("$selector:SwiftRadioUITests/SwiftRadioUITests/$test")
+          done
           # Retain screenshots without continuously encoding video on the hosted Mac.
           products=("$RUNNER_TEMP/SwiftRadioUI/Build/Products/"*.xctestrun)
           test "${#products[@]}" -eq 1
           plutil -replace SwiftRadioUITests.PreferredScreenCaptureFormat -string screenshots "${products[0]}"
-          xcodebuild test-without-building -xctestrun "${products[0]}" \
+          xcodebuild test-without-building -xctestrun "${products[0]}" "${filters[@]}" \
             -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_ID" \
             -resultBundlePath "$GITHUB_WORKSPACE/artifacts/UI.xcresult" \
             -skip-testing:SwiftRadioUITests/SwiftRadioUITests/testPopupNavigationAndRefresh \

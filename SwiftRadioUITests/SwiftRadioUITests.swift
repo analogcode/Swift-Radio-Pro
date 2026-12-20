@@ -326,6 +326,7 @@ import XCTest
     }
 
     func testReselectionPreviousAndNext() throws {
+        executionTimeAllowance = 180
         continueAfterFailure = false
         let app = fixtureApp()
         try XCTSkipIf(usesTwoPanes(app), "Compact popup contract")
@@ -361,6 +362,7 @@ import XCTest
     // Safari's remote view startup and accessibility queries can consume much of CI's
     // per-test allowance. Keep its handoff/return contract independent of transport coverage.
     func testWebsiteHandoffReturnsToStationList() throws {
+        executionTimeAllowance = 180
         continueAfterFailure = false
         let app = fixtureApp()
         let station = app.staticTexts["Absolute Country Hits"].firstMatch
@@ -385,7 +387,7 @@ import XCTest
         XCTAssertEqual(XCTWaiter.wait(for: [inside], timeout: 10), .completed)
         XCTAssertTrue(options.isHittable)
         if !wide {
-            XCTAssertEqual(XCTWaiter.wait(for: collapsedPlayerExpectations(app), timeout: 1), .timedOut,
+            XCTAssertFalse(isPlayerCollapsed(app),
                            "An open player must fail the collapsed-state check")
         }
         options.tap()
@@ -404,23 +406,19 @@ import XCTest
         } else {
             // LNPopupUI may retain closed content in the accessibility tree. Check the
             // interactive presentation, rather than requiring its views to be destroyed.
-            XCTAssertEqual(XCTWaiter.wait(for: collapsedPlayerExpectations(app), timeout: 10), .completed,
-                           "Closing the website returns to an interactive list and collapsed player")
+            assertEventually("Closing the website returns to an interactive list and collapsed player") {
+                isPlayerCollapsed(app)
+            }
         }
         capture("website-returned-to-list", app: app)
     }
 
-    private func collapsedPlayerExpectations(_ app: XCUIApplication) -> [XCTNSPredicateExpectation] {
-        let controls: [(XCUIElement, Bool)] = [
-            (app.staticTexts["Absolute Country Hits"].firstMatch, true),
-            (app.buttons["playbackToggle"].firstMatch, true),
-            (app.buttons["playerTransport"].firstMatch, false),
-            (app.buttons["playerOptions"].firstMatch, false)
-        ]
-        return controls.map { element, hittable in
-            XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == %@", NSNumber(value: hittable)),
-                                      object: element)
-        }
+    private func isPlayerCollapsed(_ app: XCUIApplication) -> Bool {
+        // Read controls in sequence. Parallel accessibility queries can starve each other.
+        app.staticTexts["Absolute Country Hits"].firstMatch.isHittable &&
+        app.buttons["playbackToggle"].firstMatch.isHittable &&
+        !app.buttons["playerTransport"].firstMatch.isHittable &&
+        !app.buttons["playerOptions"].firstMatch.isHittable
     }
 
     /// Motion is asserted by comparing element screenshots over time. Polling instead of one fixed
@@ -438,32 +436,28 @@ import XCTest
         XCTFail(message, file: file, line: line)
     }
 
-    private func assertHittable(_ element: XCUIElement, _ name: String,
-                                file: StaticString = #filePath, line: UInt = #line) {
-        let deadline = ProcessInfo.processInfo.systemUptime + 15
-        while !element.isHittable {
-            guard ProcessInfo.processInfo.systemUptime < deadline else {
-                XCTFail("\(name) must be tappable", file: file, line: line)
-                return
-            }
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
-        }
-    }
-
-    /// Waits for removal instead of checking right after a state change, which races the toolbar
-    /// and popup transitions.
-    private func assertGone(_ element: XCUIElement, _ message: String,
-                            file: StaticString = #filePath, line: UInt = #line) {
-        // A single accessibility query can outlast the wait on a busy simulator.
-        // Check the element itself even if the query took longer than the deadline.
-        let deadline = ProcessInfo.processInfo.systemUptime + 10
-        while element.exists {
+    /// Allow an in-flight accessibility query to finish before deciding it timed out.
+    private func assertEventually(_ message: String, timeout: TimeInterval = 15,
+                                  file: StaticString = #filePath, line: UInt = #line,
+                                  condition: () -> Bool) {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while !condition() {
             guard ProcessInfo.processInfo.systemUptime < deadline else {
                 XCTFail(message, file: file, line: line)
                 return
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
         }
+    }
+
+    private func assertHittable(_ element: XCUIElement, _ name: String,
+                                file: StaticString = #filePath, line: UInt = #line) {
+        assertEventually("\(name) must be tappable", file: file, line: line) { element.isHittable }
+    }
+
+    private func assertGone(_ element: XCUIElement, _ message: String,
+                            file: StaticString = #filePath, line: UInt = #line) {
+        assertEventually(message, timeout: 10, file: file, line: line) { !element.exists }
     }
 
     private func assertStaysAbsent(_ element: XCUIElement, for duration: TimeInterval,
@@ -504,8 +498,9 @@ import XCTest
 
     private func assertLabel(_ label: String, on element: XCUIElement, timeout: TimeInterval = 15,
                              file: StaticString = #filePath, line: UInt = #line) {
-        let expected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: timeout), .completed, file: file, line: line)
+        assertEventually("Expected playback control labelled \(label)", timeout: timeout, file: file, line: line) {
+            element.exists && element.label == label
+        }
     }
 
     private func openPopup(_ app: XCUIApplication) {
@@ -517,10 +512,14 @@ import XCTest
 
     private func closePopup(_ app: XCUIApplication) {
         let content = app.descendants(matching: .any)["nowPlayingContent"].firstMatch
-        content.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            .press(forDuration: 0.1,
-                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        content.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+            .press(forDuration: 0.35,
+                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
+                   withVelocity: .slow, thenHoldForDuration: 0.25)
         XCTAssertTrue(app.navigationBars["Swift Radio"].waitForExistence(timeout: 10))
+        assertEventually("Dragging the player down must restore the interactive mini player") {
+            app.otherElements["popupBar"].firstMatch.exists && isPlayerCollapsed(app)
+        }
     }
 
     /// Layout/navigation do not need a remote stream to become ready. Keep this regression
